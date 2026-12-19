@@ -39,6 +39,18 @@
         /sbin/iptables -C INPUT -p tcp -m tcp --dport 22 -j ACCEPT 2>/dev/null || /sbin/iptables -A INPUT -p tcp -m tcp --dport 22 -j ACCEPT
         /sbin/iptables -C INPUT -j ANSIBLE-FW 2>/dev/null || /sbin/iptables -A INPUT -j ANSIBLE-FW
         /sbin/iptables -P INPUT DROP
+
+        # Optional UDP forwarding (nat) and WG-only ports (raw); chains always exist, possibly empty
+        for spec in "nat ANSIBLE-DNAT PREROUTING" "nat ANSIBLE-SNAT POSTROUTING" "raw ANSIBLE-RAW PREROUTING"; do
+          set -- $spec
+          /sbin/iptables -t "$1" -N "$2" 2>/dev/null || /sbin/iptables -t "$1" -F "$2"
+          {
+            echo "*$1"
+            grep "^-A $2 " /etc/iptables/rules.v4 || true
+            echo "COMMIT"
+          } | /sbin/iptables-restore --noflush
+          /sbin/iptables -t "$1" -C "$3" -j "$2" 2>/dev/null || /sbin/iptables -t "$1" -I "$3" 1 -j "$2"
+        done
       fi
 
       # --- IPv6 ---

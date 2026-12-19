@@ -37,11 +37,6 @@
 -A ANSIBLE-FW -p tcp -m tcp --dport {{ xray_port_tcp }} -j ACCEPT
 {% endif %}
 
-{% if 'worker_nodes' in group_names %}
-# Genshin Impact KCP GateServer UDP port
--A ANSIBLE-FW -p udp -m udp --dport 21081 -j ACCEPT
-{% endif %}
-
 {% if 'tailscale' in group_names %}
 -A ANSIBLE-FW -i tailscale0 -j ACCEPT
 -A ANSIBLE-FW -p udp -m udp --dport {{ tailscale_peer_relay_port | default(41641) }} -j ACCEPT
@@ -54,4 +49,25 @@
 # Drop all remaining traffic
 -A ANSIBLE-FW -j DROP
 
+COMMIT
+
+# NOTE: only lines prefixed with an ANSIBLE-* chain are applied (with --noflush),
+# so K3s/CNI/Tailscale chains in nat/raw are never touched.
+*nat
+:ANSIBLE-DNAT - [0:0]
+:ANSIBLE-SNAT - [0:0]
+{% for fwd in firewall_udp_forwards | default([]) %}
+# Public UDP {{ fwd.port }} -> {{ fwd.to }}:{{ fwd.to_port | default(fwd.port) }} over WireGuard
+-A ANSIBLE-DNAT -i {{ ansible_default_ipv4.interface }} -p udp -m udp --dport {{ fwd.port }} -j DNAT --to-destination {{ fwd.to }}:{{ fwd.to_port | default(fwd.port) }}
+# Masquerade so the backend replies via this node (return path symmetry)
+-A ANSIBLE-SNAT -o {{ wireguard_interface | default('wg0') }} -d {{ fwd.to }}/32 -p udp -m udp --dport {{ fwd.to_port | default(fwd.port) }} -j MASQUERADE
+{% endfor %}
+COMMIT
+
+*raw
+:ANSIBLE-RAW - [0:0]
+{% for port in firewall_private_udp_ports | default([]) %}
+# UDP {{ port }} reachable only via WireGuard: drop on the public NIC before CNI hostPort DNAT
+-A ANSIBLE-RAW -i {{ ansible_default_ipv4.interface }} -p udp -m udp --dport {{ port }} -j DROP
+{% endfor %}
 COMMIT
