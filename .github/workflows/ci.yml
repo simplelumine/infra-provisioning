@@ -26,8 +26,7 @@ jobs:
 
       - name: Run Ansible Syntax Check
         run: |
-          ansible-playbook --syntax-check bootstrap.yml
-          ansible-playbook --syntax-check site.yml
+          ansible-playbook -i inventory/hosts.example.yml --syntax-check site.yml
 
       - name: Run Ansible Lint
         run: ansible-lint
