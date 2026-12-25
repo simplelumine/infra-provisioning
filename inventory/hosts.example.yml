@@ -92,7 +92,7 @@ all:
         control_plane:
         worker_nodes:
       vars:
-        k3s_install_version: "v1.37.2+k3s1"
+        k3s_install_version: "v1.37.4+k3s1"
         k3s_etcd_mode: true
         k3s_leader_host: "pdx-cp-01"
         xray_port_tcp: 8443
