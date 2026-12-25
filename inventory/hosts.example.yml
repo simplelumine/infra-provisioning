@@ -58,20 +58,6 @@ all:
         tailscale_derp_stun_port: 3478
         xray_port_tcp: 10000
 
-    # Standalone Xray nodes: outside the cluster, WireGuard, Tailscale and monitoring.
-    # Treated like a worker for Xray (TCP 8443) but managed on its own.
-    standalone:
-      hosts:
-        tyo-sa-01:
-          ansible_host: 203.0.113.20
-          xray_reality_dest: "www.nii.ac.jp:443"
-          xray_reality_server_names:
-            - "www.nii.ac.jp"
-          xray_billing_day: 19
-      vars:
-        xray_port_tcp: 8443
-        firewall_enable_ingress: false
-
     control_plane:
       hosts:
         pdx-cp-01:
@@ -100,6 +86,20 @@ all:
         #   wg_ip: 10.10.1.6
         #   wg_lan_ip: 10.138.0.10
         #   swap_size_mb: 2048
+
+    # Standalone Xray nodes: outside the cluster, WireGuard, Tailscale and monitoring.
+    # Treated like a worker for Xray (TCP 8443) but managed on its own.
+    standalone:
+      hosts:
+        tyo-sa-01:
+          ansible_host: 203.0.113.20
+          xray_reality_dest: "www.nii.ac.jp:443"
+          xray_reality_server_names:
+            - "www.nii.ac.jp"
+          xray_billing_day: 19
+      vars:
+        xray_port_tcp: 8443
+        firewall_enable_ingress: false
 
     # ==========================================================
     # 2. Cluster Group (K3s Shared Vars)
