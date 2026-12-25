@@ -42,7 +42,12 @@
 {% endif %}
 
 {% if 'tailscale' in group_names %}
+{% if 'control_plane' in group_names %}
+# The tailnet is not a trusted zone on the control plane: expose only the API server
+-A ANSIBLE-FW6 -i tailscale0 -p tcp -m tcp --dport 6443 -j ACCEPT
+{% else %}
 -A ANSIBLE-FW6 -i tailscale0 -j ACCEPT
+{% endif %}
 -A ANSIBLE-FW6 -p udp -m udp --dport {{ tailscale_peer_relay_port | default(41641) }} -j ACCEPT
 {% endif %}
 

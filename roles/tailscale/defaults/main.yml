@@ -1,4 +1,7 @@
 ---
 tailscale_accept_dns: false
+# "off" on the control plane so tailscaled does not insert its accept-all ts-input chain;
+# the firewall role then decides what the tailnet may reach. Edge keeps "on" (exit node needs it).
+tailscale_netfilter_mode: "{{ 'off' if 'control_plane' in group_names else 'on' }}"
 tailscale_enable_peer_relay: false
 tailscale_peer_relay_port: 41641
