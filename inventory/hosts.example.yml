@@ -68,6 +68,9 @@ all:
           wg_endpoint: 34.100.0.1
           # Optional: Same-VPC LAN IP so co-located cloud nodes peer directly over free LAN
           # wg_lan_ip: 10.138.0.9
+      vars:
+        # Disable swap on control plane nodes to prevent etcd latency spikes
+        system_swap_enabled: false
 
     worker_nodes:
       hosts:

@@ -112,3 +112,33 @@
         state: present
         reload: true
       tags: swap
+
+- name: Disable and remove Swap when explicitly disabled
+  when: not (system_swap_enabled | bool)
+  tags: swap
+  block:
+    - name: Check if swap file is currently active
+      command: swapon -s
+      register: swapon_disable_check
+      changed_when: false
+
+    - name: Disable swap file
+      command: swapoff {{ swap_file_path }}
+      when: swap_file_path in swapon_disable_check.stdout
+
+    - name: Remove swap entry from /etc/fstab
+      mount:
+        path: none
+        src: "{{ swap_file_path }}"
+        fstype: swap
+        state: absent
+
+    - name: Remove swap file
+      file:
+        path: "{{ swap_file_path }}"
+        state: absent
+
+    - name: Remove swap sysctl configuration
+      file:
+        path: /etc/sysctl.d/99-swap.conf
+        state: absent
