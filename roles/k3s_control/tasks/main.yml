@@ -239,3 +239,64 @@
   retries: 10
   delay: 3
   changed_when: "'not labeled' not in region_label_result.stdout"
+
+- name: Deploy etcd off-site backup freshness check
+  when:
+    - inventory_hostname == k3s_leader_host
+    - k3s_etcd_s3_enabled | bool
+    - k3s_etcd_backup_healthcheck_url | length > 0
+  block:
+    - name: Configure backup check heartbeat
+      copy:
+        dest: /etc/default/etcd-backup-check
+        owner: root
+        group: root
+        mode: '0600'
+        content: |
+          HC_URL={{ k3s_etcd_backup_healthcheck_url }}
+          MAX_AGE_SECONDS={{ k3s_etcd_backup_max_age_seconds }}
+      no_log: true
+
+    - name: Install backup check script
+      copy:
+        src: etcd-backup-check.sh
+        dest: /usr/local/sbin/etcd-backup-check.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install backup check service and timer
+      copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: '0644'
+        content: "{{ item.content }}"
+      loop:
+        - name: etcd-backup-check.service
+          content: |
+            [Unit]
+            Description=Check freshness of off-site etcd snapshots
+            After=k3s.service network-online.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/etcd-backup-check.sh
+        - name: etcd-backup-check.timer
+          content: |
+            [Unit]
+            Description=Check off-site etcd snapshots after each 12h snapshot window
+
+            [Timer]
+            OnCalendar=*-*-* 00,12:30:00 UTC
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enable backup check timer
+      systemd:
+        name: etcd-backup-check.timer
+        state: started
+        enabled: true
+        daemon_reload: true

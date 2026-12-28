@@ -81,6 +81,7 @@ all:
         # k3s_etcd_s3_bucket: "etcd-backups"
         # k3s_etcd_s3_folder: "k3s-pdx"
         # k3s_etcd_s3_retention: 14
+        # k3s_etcd_backup_healthcheck_url: "https://hc-ping.com/<uuid>"  # freshness heartbeat
         # k3s_etcd_s3_access_key: "REPLACE_WITH_ACCESS_KEY_ID"
         # k3s_etcd_s3_secret_key: "REPLACE_WITH_SECRET_ACCESS_KEY"
 

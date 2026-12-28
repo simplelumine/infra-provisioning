@@ -1,4 +1,18 @@
 ---
+- name: Fail fast on dead upstream connections (tcp_retries2)
+  # Traefik reuses keep-alive connections to workers. If a worker drops their state
+  # (agent restart, reboot), packets on those connections are silently lost and the
+  # kernel default (15 retries, ~15 min) keeps requests hanging and defeats upstream
+  # failover. 8 retries (~100 s) only fires when sent data is never acknowledged,
+  # so slow but alive backends (e.g. long AI generations) are unaffected.
+  sysctl:
+    name: net.ipv4.tcp_retries2
+    value: "8"
+    sysctl_file: /etc/sysctl.d/99-edge-tcp.conf
+    sysctl_set: true
+    state: present
+    reload: true
+
 - name: Create Traefik configuration directories
   ansible.builtin.file:
     path: "{{ item }}"
