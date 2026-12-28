@@ -52,6 +52,34 @@
     state: directory
     mode: '0755'
 
+- name: Ensure /etc/rancher/k3s/config.yaml.d directory exists
+  file:
+    path: /etc/rancher/k3s/config.yaml.d
+    state: directory
+    mode: '0755'
+
+- name: Validate etcd S3 snapshot configuration when enabled
+  assert:
+    that:
+      - k3s_etcd_s3_endpoint | default('') | length > 0
+      - k3s_etcd_s3_bucket | default('') | length > 0
+      - k3s_etcd_s3_access_key | default('') | length > 0
+      - k3s_etcd_s3_secret_key | default('') | length > 0
+    fail_msg: "k3s_etcd_s3_enabled is true, so endpoint, bucket, access_key and secret_key must be set"
+  when: k3s_etcd_s3_enabled | default(false) | bool
+  no_log: true
+
+- name: Deploy K3s etcd snapshot drop-in configuration
+  template:
+    src: etcd-snapshot.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml.d/10-etcd-snapshot.yaml
+    owner: root
+    group: root
+    mode: '0600'
+  when: k3s_etcd_mode | default(false) | bool
+  register: etcd_snapshot_config
+  no_log: true
+
 - name: Deploy Kubelet Swap Configuration (LimitedSwap)
   copy:
     dest: /etc/rancher/k3s/kubelet-config.yaml
@@ -112,6 +140,15 @@
     'kubelet-config.yaml' not in (k3s_server_service.stdout | default('')) or
     kubelet_swap_config.changed or
     k3s_force_reinstall | default(false) | bool
+  register: k3s_install_result
+
+- name: Restart K3s server to apply etcd snapshot configuration
+  service:
+    name: k3s
+    state: restarted
+  when:
+    - etcd_snapshot_config.changed | default(false)
+    - k3s_install_result is skipped
 
 - name: Wait for K3s API Server to be fully ready (/readyz)
   command: kubectl get --raw /readyz
