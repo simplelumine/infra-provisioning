@@ -8,3 +8,11 @@
   service:
     name: fail2ban
     state: restarted
+
+- name: Reload systemd
+  systemd:
+    daemon_reload: true
+
+- name: Run APT health metrics
+  command: /usr/local/bin/apt-health-metrics.sh
+  changed_when: false

@@ -1,0 +1,84 @@
+---
+- name: Ensure node_exporter textfile collector directory exists for APT metrics
+  file:
+    path: /var/lib/node_exporter/textfile_collector
+    state: directory
+    mode: '0755'
+  when: "'cluster' in group_names or 'edge' in group_names"
+  tags:
+    - common
+    - apt_metrics
+
+- name: Deploy APT health textfile collector script
+  copy:
+    src: apt-health-metrics.sh
+    dest: /usr/local/bin/apt-health-metrics.sh
+    owner: root
+    group: root
+    mode: '0755'
+  when: "'cluster' in group_names or 'edge' in group_names"
+  notify: Run APT health metrics
+  tags:
+    - common
+    - apt_metrics
+
+- name: Deploy APT health metrics systemd service
+  copy:
+    dest: /etc/systemd/system/apt-health-metrics.service
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Export APT upgrade and reboot-required metrics for node_exporter
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/apt-health-metrics.sh
+  when: "'cluster' in group_names or 'edge' in group_names"
+  notify:
+    - Reload systemd
+    - Run APT health metrics
+  tags:
+    - common
+    - apt_metrics
+
+- name: Deploy APT health metrics systemd timer
+  copy:
+    dest: /etc/systemd/system/apt-health-metrics.timer
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Collect APT health metrics hourly
+
+      [Timer]
+      OnCalendar=hourly
+      RandomizedDelaySec=5m
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+  when: "'cluster' in group_names or 'edge' in group_names"
+  notify: Reload systemd
+  tags:
+    - common
+    - apt_metrics
+
+- name: Flush handlers before enabling APT health metrics timer
+  meta: flush_handlers
+  when: "'cluster' in group_names or 'edge' in group_names"
+  tags:
+    - common
+    - apt_metrics
+
+- name: Enable APT health metrics timer
+  service:
+    name: apt-health-metrics.timer
+    state: started
+    enabled: true
+  when: "'cluster' in group_names or 'edge' in group_names"
+  tags:
+    - common
+    - apt_metrics

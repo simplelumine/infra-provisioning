@@ -114,6 +114,8 @@
     state: started
     enabled: true
 
+- import_tasks: apt_metrics.yml
+
 - name: Upgrade Linux kernel and system security packages
   apt:
     upgrade: dist
