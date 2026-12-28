@@ -23,11 +23,13 @@
   delegate_to: "{{ k3s_leader_host }}"
   run_once: true
   when: inventory_hostname != k3s_leader_host
+  no_log: true
 
 - name: Set Token Fact (Followers only)
   set_fact:
     k3s_token: "{{ leader_token_raw.content | b64decode | trim }}"
   when: inventory_hostname != k3s_leader_host
+  no_log: true
 
 - name: Get Tailscale IP (optional, for remote kubectl access)
   command: tailscale ip -4
@@ -43,7 +45,7 @@
           --cluster-init
         {%- endif -%}
       {%- else -%}
-        --server https://{{ hostvars[k3s_leader_host]['wg_ip'] }}:6443 --token {{ k3s_token }}
+        --server https://{{ hostvars[k3s_leader_host]['wg_ip'] }}:6443
       {%- endif -%}
 
 - name: Ensure /etc/rancher/k3s directory exists
@@ -57,6 +59,31 @@
     path: /etc/rancher/k3s/config.yaml.d
     state: directory
     mode: '0755'
+
+- name: Deploy K3s server join token drop-in (Followers only, kept out of the systemd unit)
+  copy:
+    dest: /etc/rancher/k3s/config.yaml.d/05-join-token.yaml
+    owner: root
+    group: root
+    mode: '0600'
+    content: |
+      token: "{{ k3s_token }}"
+  when: inventory_hostname != k3s_leader_host
+  no_log: true
+
+# Dedicated agent join token, generated once on the leader. Agents use it instead of
+# the server token, so a compromised worker cannot join as a server.
+# With multiple servers, every server needs this same value.
+- name: Generate dedicated agent token drop-in (Leader, once)
+  shell: |
+    umask 077
+    printf 'agent-token: "%s"\n' "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
+      > /etc/rancher/k3s/config.yaml.d/20-agent-token.yaml
+  args:
+    creates: /etc/rancher/k3s/config.yaml.d/20-agent-token.yaml
+  when: inventory_hostname == k3s_leader_host
+  register: agent_token_config
+  no_log: true
 
 - name: Validate etcd S3 snapshot configuration when enabled
   assert:
@@ -142,12 +169,12 @@
     k3s_force_reinstall | default(false) | bool
   register: k3s_install_result
 
-- name: Restart K3s server to apply etcd snapshot configuration
+- name: Restart K3s server to apply drop-in configuration (etcd snapshots, agent token)
   service:
     name: k3s
     state: restarted
   when:
-    - etcd_snapshot_config.changed | default(false)
+    - (etcd_snapshot_config.changed | default(false)) or (agent_token_config.changed | default(false))
     - k3s_install_result is skipped
 
 - name: Wait for K3s API Server to be fully ready (/readyz)

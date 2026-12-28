@@ -16,12 +16,22 @@
   changed_when: false
   failed_when: false
 
-- name: Fetch K3s Token from Leader
+# Agents join with the dedicated agent token, never the server token:
+# a compromised worker must not be able to join as a server.
+- name: Fetch K3s agent token from Leader
   slurp:
-    src: /var/lib/rancher/k3s/server/node-token
+    src: /var/lib/rancher/k3s/server/agent-token
   delegate_to: "{{ k3s_leader_host }}"
   register: k3s_token_slurp
   become: true
+  no_log: true
+
+- name: Refuse to distribute the server token to agents
+  assert:
+    that:
+      - "'::server:' not in (k3s_token_slurp.content | b64decode)"
+    fail_msg: "agent-token on {{ k3s_leader_host }} is still the server token; deploy the k3s_control agent-token config first"
+  no_log: true
 
 - name: Ensure /etc/rancher/k3s directory exists
   file:
@@ -42,15 +52,25 @@
       nodeStatusUpdateFrequency: 60s
   register: kubelet_swap_config
 
+- name: Deploy K3s agent join configuration (token kept out of the systemd unit)
+  copy:
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: '0600'
+    content: |
+      token: "{{ k3s_token_slurp.content | b64decode | trim }}"
+  register: k3s_join_config
+  no_log: true
+
 - name: Install/Upgrade K3s Agent (bound to Kernel WireGuard interface)
   shell: |
     curl -sfL https://get.k3s.io | \
     INSTALL_K3S_VERSION={{ k3s_install_version }} \
     INSTALL_K3S_SKIP_DOWNLOAD={{ (k3s_current_version.rc == 0 and k3s_install_version in k3s_current_version.stdout) | ternary('true', 'false') }} \
-    INSTALL_K3S_FORCE_RESTART={{ kubelet_swap_config.changed | ternary('true', 'false') }} \
+    INSTALL_K3S_FORCE_RESTART={{ (kubelet_swap_config.changed or k3s_join_config.changed) | ternary('true', 'false') }} \
     sh -s - agent \
     --server https://{{ hostvars[k3s_leader_host]['wg_ip'] }}:6443 \
-    --token {{ k3s_token_slurp.content | b64decode | trim }} \
     --node-ip {{ wg_ip }} \
     --node-external-ip {{ ansible_host }} \
     --flannel-iface {{ wireguard_interface | default('wg0') }} \
@@ -61,8 +81,18 @@
     ('--node-ip ' ~ wg_ip) not in (k3s_agent_service.stdout | default('')) or
     ('--node-external-ip ' ~ (ansible_host | string)) not in (k3s_agent_service.stdout | default('')) or
     'kubelet-config.yaml' not in (k3s_agent_service.stdout | default('')) or
+    '--token' in (k3s_agent_service.stdout | default('')) or
     kubelet_swap_config.changed or
     k3s_force_reinstall | default(false) | bool
+  register: k3s_agent_install
+
+- name: Restart K3s agent to apply join configuration
+  service:
+    name: k3s-agent
+    state: restarted
+  when:
+    - k3s_join_config.changed
+    - k3s_agent_install is skipped
 
 - name: Ensure K3s Agent service is enabled and running
   systemd:
